@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WebSim MVP</title>
+    <style>
+        :root {
+            font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+            color-scheme: light dark;
+            background: #f2f3ff;
+        }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            display: grid;
+            grid-template-rows: auto 1fr;
+        }
+
+        header {
+            padding: 1.5rem clamp(1rem, 3vw, 3rem);
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            background: rgba(255, 255, 255, 0.92);
+            box-shadow: 0 4px 24px rgba(63, 81, 181, 0.08);
+            border-bottom: 1px solid rgba(63, 81, 181, 0.1);
+        }
+
+        h1 {
+            margin: 0;
+            font-size: clamp(1.8rem, 3vw, 2.4rem);
+            background: linear-gradient(120deg, #3a50e7 0%, #8f63ff 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .search-bar {
+            display: flex;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+
+        .search-bar input {
+            flex: 1 1 320px;
+            min-width: 0;
+            border-radius: 999px;
+            padding: 0.9rem 1.25rem;
+            border: 1px solid rgba(80, 108, 165, 0.25);
+            background: rgba(255, 255, 255, 0.9);
+            font-size: 1rem;
+            transition: box-shadow 0.2s ease, border-color 0.2s ease;
+        }
+
+        .search-bar input:focus {
+            outline: none;
+            border-color: #7a8cff;
+            box-shadow: 0 0 0 4px rgba(122, 140, 255, 0.2);
+        }
+
+        .search-bar button {
+            border: 0;
+            border-radius: 999px;
+            padding: 0.9rem 1.6rem;
+            background: linear-gradient(135deg, #576bff, #8b5dff);
+            color: #fff;
+            font-weight: 600;
+            cursor: pointer;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .search-bar button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+            box-shadow: none;
+        }
+
+        .search-bar button:not(:disabled):hover {
+            transform: translateY(-1px);
+            box-shadow: 0 10px 25px rgba(87, 107, 255, 0.25);
+        }
+
+        #status {
+            font-size: 0.95rem;
+            color: rgba(40, 42, 70, 0.75);
+        }
+
+        main {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+            gap: 1.5rem;
+            padding: 1.5rem clamp(1rem, 3vw, 3rem) 3rem;
+        }
+
+        main > section {
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 1.5rem;
+            border: 1px solid rgba(82, 109, 183, 0.12);
+            box-shadow: 0 20px 45px rgba(58, 80, 231, 0.1);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        iframe {
+            border: none;
+            width: 100%;
+            flex: 1 1 auto;
+            background: #fff;
+        }
+
+        aside {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .history {
+            flex: 1;
+            padding: 1.25rem;
+            background: rgba(255, 255, 255, 0.9);
+            border-radius: 1.25rem;
+            border: 1px solid rgba(82, 109, 183, 0.12);
+            box-shadow: 0 16px 40px rgba(58, 80, 231, 0.08);
+        }
+
+        .history h2 {
+            margin: 0 0 0.75rem;
+            font-size: 1.1rem;
+            color: rgba(39, 43, 89, 0.9);
+        }
+
+        #history-list {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+        }
+
+        #history-list button {
+            width: 100%;
+            text-align: left;
+            padding: 0.7rem 0.9rem;
+            border-radius: 0.9rem;
+            border: 1px solid rgba(120, 130, 190, 0.15);
+            background: rgba(246, 247, 255, 0.9);
+            color: rgba(39, 43, 89, 0.86);
+            cursor: pointer;
+            font-size: 0.95rem;
+            transition: background 0.2s ease, transform 0.15s ease;
+        }
+
+        #history-list button:hover {
+            background: rgba(112, 128, 255, 0.16);
+            transform: translateY(-1px);
+        }
+
+        #history-list button:focus {
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(112, 128, 255, 0.35);
+        }
+
+        .empty-state {
+            padding: 0.8rem;
+            border-radius: 0.9rem;
+            background: rgba(244, 246, 255, 0.8);
+            border: 1px dashed rgba(112, 128, 255, 0.4);
+            color: rgba(39, 43, 89, 0.6);
+            text-align: center;
+            font-size: 0.95rem;
+        }
+
+        @media (max-width: 960px) {
+            main {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>WebSim MVP</h1>
+        <form id="generate-form" class="search-bar">
+            <input
+                id="prompt-input"
+                name="prompt"
+                type="text"
+                placeholder="What would you like to create today?"
+                autocomplete="off"
+                required
+            />
+            <button type="submit">Generate</button>
+        </form>
+        <div id="status"></div>
+    </header>
+
+    <main>
+        <section>
+            <iframe id="preview" title="Generated page preview"></iframe>
+        </section>
+        <aside>
+            <div class="history">
+                <h2>Recent pages</h2>
+                <ul id="history-list"></ul>
+            </div>
+        </aside>
+    </main>
+
+    <script>
+        const form = document.getElementById('generate-form');
+        const promptInput = document.getElementById('prompt-input');
+        const statusEl = document.getElementById('status');
+        const historyList = document.getElementById('history-list');
+        const previewFrame = document.getElementById('preview');
+
+        async function fetchJSON(url, options = {}) {
+            const response = await fetch(url, {
+                headers: { 'Content-Type': 'application/json' },
+                ...options,
+            });
+            if (!response.ok) {
+                const err = await response.json().catch(() => ({}));
+                throw new Error(err.error || response.statusText);
+            }
+            return response.json();
+        }
+
+        function setStatus(message, type = 'info') {
+            statusEl.textContent = message ?? '';
+            statusEl.dataset.type = type;
+        }
+
+        function renderHistory(pages) {
+            historyList.innerHTML = '';
+            if (!pages.length) {
+                const empty = document.createElement('div');
+                empty.className = 'empty-state';
+                empty.textContent = 'No pages yet — generate something!';
+                historyList.append(empty);
+                return;
+            }
+
+            for (const page of pages) {
+                const item = document.createElement('li');
+                const button = document.createElement('button');
+                const created = new Date(page.created_at);
+                const timestamp = Number.isNaN(created.getTime())
+                    ? ''
+                    : ` · ${created.toLocaleString()}`;
+                button.textContent = `${page.prompt}${timestamp}`;
+                button.addEventListener('click', () => loadPage(page.id));
+                item.append(button);
+                historyList.append(item);
+            }
+        }
+
+        async function loadPage(id) {
+            setStatus('Loading page…');
+            try {
+                const data = await fetchJSON(`/api/pages/${id}`);
+                previewFrame.srcdoc = data.html;
+                setStatus(`Viewing "${data.prompt}"`);
+            } catch (error) {
+                console.error(error);
+                setStatus(`Failed to load page: ${error.message}`, 'error');
+            }
+        }
+
+        async function refreshHistory() {
+            try {
+                const pages = await fetchJSON('/api/pages');
+                renderHistory(pages);
+            } catch (error) {
+                console.error(error);
+                setStatus(`Failed to fetch history: ${error.message}`, 'error');
+            }
+        }
+
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+            const prompt = promptInput.value.trim();
+            if (!prompt) {
+                setStatus('Enter a prompt to generate a page.', 'error');
+                return;
+            }
+
+            setStatus('Generating page…');
+            form.querySelector('button').disabled = true;
+
+            try {
+                const result = await fetchJSON('/api/generate', {
+                    method: 'POST',
+                    body: JSON.stringify({ prompt }),
+                });
+                previewFrame.srcdoc = result.html;
+                setStatus(`Generated "${result.prompt}"`);
+                promptInput.value = '';
+                await refreshHistory();
+            } catch (error) {
+                console.error(error);
+                setStatus(`Generation failed: ${error.message}`, 'error');
+            } finally {
+                form.querySelector('button').disabled = false;
+            }
+        });
+
+        // Load initial state
+        refreshHistory();
+    </script>
+</body>
+</html>

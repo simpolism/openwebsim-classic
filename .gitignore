@@ -1,0 +1,20 @@
+# Python virtual environments
+.venv/
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# SQLite database generated at runtime
+app.db
+
+# Python packaging leftovers
+build/
+dist/
+*.egg-info/
+
+# macOS / editor temp files
+.DS_Store
+*.swp
+*.swo
