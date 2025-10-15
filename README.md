@@ -1,9 +1,9 @@
 # WebSim MVP
 
-Minimal end‑to‑end prototype of the archived websim.ai experience. The goal is to keep the stack lightweight and runnable entirely offline while covering the critical flow:
+Minimal end‑to‑end prototype of the archived websim.ai experience. The goal is to keep the stack lightweight and runnable locally while covering the critical flow:
 
 1. User enters a prompt in the browser-like search bar.
-2. Backend “generator” turns it into HTML (currently a templated stub).
+2. Backend generator calls Anthropic (Claude Sonnet 4.5 by default) to produce HTML.
 3. Resulting page is persisted to SQLite and immediately viewable in the local preview.
 
 You can later swap the HTML generator for a real LLM pipeline, enhance styling, or add discovery surfaces without changing the core plumbing.
@@ -11,16 +11,18 @@ You can later swap the HTML generator for a real LLM pipeline, enhance styling, 
 ## Stack
 
 - **Flask** serves API endpoints and static assets.
-- **SQLite** stores generated pages (`mvp/app.db`).
+- **SQLite** stores generated pages (`app.db`).
+- **Anthropic Python SDK** sends prompts to Claude Sonnet 4.5 and returns finished HTML.
 - **Plain HTML/JS** frontend with a top search bar, live preview, and simple history list.
 
 ## Getting Started
 
 ```bash
-cd mvp
 python3 -m venv .venv
 source .venv/bin/activate            # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+# required Anthropic credentials for generation
+export ANTHROPIC_API_KEY=sk-your-key
 python app.py
 ```
 
@@ -28,20 +30,31 @@ Open http://127.0.0.1:8000/ and try a prompt. The preview will load instantly, a
 
 Generated pages are served at `/pages/<id>`; check the Flask logs for the IDs or inspect `app.db` with any SQLite tooling.
 
+### Anthropic configuration
+
+The generator pulls credentials and options from environment variables:
+
+| Variable | Description | Default |
+| -------- | ----------- | ------- |
+| `ANTHROPIC_API_KEY` | **Required.** API key for Claude Sonnet. | — |
+| `ANTHROPIC_MODEL` | Override the model name. | `claude-3-5-sonnet-20241022` |
+| `ANTHROPIC_MAX_OUTPUT_TOKENS` | Maximum tokens in the HTML response. | `4096` |
+
+If any call fails, the API response is surfaced in the UI.
+
 ## Project Layout
 
 ```
-mvp/
-├── app.py             # Flask app, API routes, HTML generator, DB setup
-├── app.db             # Created on first run (SQLite)
-├── requirements.txt   # Python dependencies
-└── static/
-    └── index.html     # Frontend UI/logic
+app.py             # Flask app, API routes, Anthropic-backed generator, DB setup
+app.db             # Created on first run (SQLite)
+requirements.txt   # Python dependencies
+static/
+    └── index.html # Frontend UI/logic
 ```
 
 ## Customising the Generator
 
-`render_page(prompt)` in `app.py` currently emits a friendly placeholder layout. Replace its implementation with calls to your preferred LLM or template engine. As long as it returns an HTML string, the rest of the flow will continue working.
+`render_page(prompt)` in `app.py` handles the Anthropic call and output sanitisation. Swap it for another provider or expand the system prompt/temperature to tune the output. As long as the function returns a full HTML string, the rest of the flow will continue working.
 
 If the generator needs asynchronous work or multiple steps, consider:
 

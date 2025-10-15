@@ -20,3 +20,4 @@ dist/
 *.swo
 
 fetched_archive
+.env
