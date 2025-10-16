@@ -40,6 +40,30 @@
             display: flex;
             gap: 0.75rem;
             flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .home-button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0.75rem;
+            border-radius: 999px;
+            border: 1px solid rgba(80, 108, 165, 0.2);
+            background: rgba(245, 246, 255, 0.85);
+            color: rgba(39, 43, 89, 0.85);
+            cursor: pointer;
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .home-button:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 10px 20px rgba(87, 107, 255, 0.18);
+        }
+
+        .home-button:focus {
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(122, 140, 255, 0.25);
         }
 
         .search-bar input {
@@ -88,7 +112,7 @@
 
         main {
             display: grid;
-            grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+            grid-template-columns: minmax(0, 1fr) auto;
             gap: 1.5rem;
             padding: 1.5rem clamp(1rem, 3vw, 3rem) 3rem;
         }
@@ -114,15 +138,66 @@
             display: flex;
             flex-direction: column;
             gap: 1rem;
+            position: relative;
+            transition: width 0.25s ease, opacity 0.25s ease;
+            width: clamp(260px, 22vw, 340px);
         }
 
-        .history {
-            flex: 1;
+        aside[data-collapsed="true"] .sidebar-content {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(12px);
+        }
+
+        aside[data-collapsed="true"] {
+            width: 64px;
+        }
+
+        aside[data-collapsed="false"] {
+            width: clamp(260px, 22vw, 340px);
+        }
+
+        .sidebar-toggle {
+            align-self: flex-end;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid rgba(120, 130, 190, 0.25);
+            background: rgba(246, 247, 255, 0.9);
+            border-radius: 999px;
+            padding: 0.45rem;
+            cursor: pointer;
+            color: rgba(39, 43, 89, 0.7);
+            transition: transform 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .sidebar-toggle:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 10px 20px rgba(87, 107, 255, 0.18);
+        }
+
+        .sidebar-toggle:focus {
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(122, 140, 255, 0.25);
+        }
+
+        .sidebar-content {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            transition: opacity 0.25s ease, transform 0.25s ease;
+        }
+
+        .panel {
             padding: 1.25rem;
             background: rgba(255, 255, 255, 0.9);
             border-radius: 1.25rem;
             border: 1px solid rgba(82, 109, 183, 0.12);
             box-shadow: 0 16px 40px rgba(58, 80, 231, 0.08);
+        }
+
+        .history {
+            flex: 1;
         }
 
         .history h2 {
@@ -131,6 +206,7 @@
             color: rgba(39, 43, 89, 0.9);
         }
 
+        #sessions-list,
         #history-list {
             list-style: none;
             padding: 0;
@@ -140,6 +216,12 @@
             gap: 0.6rem;
         }
 
+        #sessions-list li,
+        #history-list li {
+            margin: 0;
+        }
+
+        .session-button,
         #history-list button {
             width: 100%;
             text-align: left;
@@ -153,14 +235,42 @@
             transition: background 0.2s ease, transform 0.15s ease;
         }
 
+        .session-button {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.25rem;
+        }
+
+        .session-label {
+            font-weight: 600;
+            color: rgba(39, 43, 89, 0.86);
+        }
+
+        .session-button:hover,
         #history-list button:hover {
             background: rgba(112, 128, 255, 0.16);
             transform: translateY(-1px);
         }
 
+        .session-button:focus,
         #history-list button:focus {
             outline: none;
             box-shadow: 0 0 0 3px rgba(112, 128, 255, 0.35);
+        }
+
+        .session-button.active,
+        #history-list button.active {
+            background: rgba(112, 128, 255, 0.22);
+            border-color: rgba(112, 128, 255, 0.35);
+            box-shadow: 0 0 0 2px rgba(112, 128, 255, 0.28);
+        }
+
+        .session-meta {
+            display: block;
+            margin-top: 0.25rem;
+            font-size: 0.8rem;
+            color: rgba(39, 43, 89, 0.6);
         }
 
         .empty-state {
@@ -177,6 +287,10 @@
             main {
                 grid-template-columns: 1fr;
             }
+
+            aside[data-collapsed="false"] {
+                width: 100%;
+            }
         }
     </style>
 </head>
@@ -184,6 +298,9 @@
     <header>
         <h1>WebSim MVP</h1>
         <form id="generate-form" class="search-bar">
+            <button id="home-button" class="home-button" type="button" title="Start a new session">
+                ⌂
+            </button>
             <input
                 id="prompt-input"
                 name="prompt"
@@ -201,20 +318,46 @@
         <section>
             <iframe id="preview" title="Generated page preview"></iframe>
         </section>
-        <aside>
-            <div class="history">
-                <h2>Recent pages</h2>
-                <ul id="history-list"></ul>
+        <aside id="sidebar" data-collapsed="false">
+            <button
+                id="sidebar-collapse-btn"
+                class="sidebar-toggle"
+                type="button"
+                aria-expanded="true"
+                aria-controls="sidebar-content"
+                title="Collapse sidebar"
+            >
+                ❮
+            </button>
+            <div id="sidebar-content" class="sidebar-content" role="region" aria-live="polite">
+                <div class="panel">
+                    <h2>Sessions</h2>
+                    <ul id="sessions-list"></ul>
+                </div>
+                <div class="panel history">
+                    <h2>Current session</h2>
+                    <ul id="history-list"></ul>
+                </div>
             </div>
         </aside>
     </main>
 
     <script>
         const form = document.getElementById('generate-form');
+        const homeButton = document.getElementById('home-button');
         const promptInput = document.getElementById('prompt-input');
         const statusEl = document.getElementById('status');
         const historyList = document.getElementById('history-list');
         const previewFrame = document.getElementById('preview');
+        const sidebar = document.getElementById('sidebar');
+        const sidebarToggle = document.getElementById('sidebar-collapse-btn');
+        const sessionsList = document.getElementById('sessions-list');
+        const submitButton = form.querySelector('button[type="submit"]');
+
+        let sessions = [];
+        let activeSessionId = null;
+        let activePageId = null;
+        let currentPages = [];
 
         async function fetchJSON(url, options = {}) {
             const response = await fetch(url, {
@@ -233,7 +376,64 @@
             statusEl.dataset.type = type;
         }
 
+        function truncate(text, maxLength = 80) {
+            if (!text) {
+                return '';
+            }
+            return text.length > maxLength ? `${text.slice(0, maxLength).trim()}…` : text;
+        }
+
+        function renderSessions() {
+            sessionsList.innerHTML = '';
+            if (!sessions.length) {
+                const empty = document.createElement('div');
+                empty.className = 'empty-state';
+                empty.textContent = 'No sessions yet — start exploring!';
+                sessionsList.append(empty);
+                return;
+            }
+
+            for (const session of sessions) {
+                const item = document.createElement('li');
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'session-button';
+                if (session.id === activeSessionId) {
+                    button.classList.add('active');
+                }
+
+                const label = document.createElement('span');
+                label.className = 'session-label';
+                const title = session.title || 'Untitled session';
+                label.textContent = truncate(title, 60);
+
+                const meta = document.createElement('span');
+                meta.className = 'session-meta';
+                const updated = new Date(session.updated_at);
+                const parts = [];
+                if (!Number.isNaN(updated.getTime())) {
+                    parts.push(updated.toLocaleString());
+                }
+                if (session.last_prompt && session.last_prompt !== session.title) {
+                    parts.push(truncate(session.last_prompt, 80));
+                }
+                meta.textContent = parts.join(' · ');
+
+                button.append(label);
+                if (parts.length) {
+                    button.append(meta);
+                }
+
+                button.addEventListener('click', () => {
+                    selectSession(session.id);
+                });
+                item.append(button);
+                sessionsList.append(item);
+            }
+        }
+
         function renderHistory(pages) {
+            currentPages = pages;
             historyList.innerHTML = '';
             if (!pages.length) {
                 const empty = document.createElement('div');
@@ -243,39 +443,128 @@
                 return;
             }
 
-            for (const page of pages) {
+            pages.forEach((page, index) => {
                 const item = document.createElement('li');
                 const button = document.createElement('button');
+                button.type = 'button';
                 const created = new Date(page.created_at);
                 const timestamp = Number.isNaN(created.getTime())
                     ? ''
                     : ` · ${created.toLocaleString()}`;
-                button.textContent = `${page.prompt}${timestamp}`;
+                const promptLabel = truncate(page.prompt, 90);
+                button.textContent = `${index + 1}. ${promptLabel}${timestamp}`;
+                if (page.id === activePageId) {
+                    button.classList.add('active');
+                }
                 button.addEventListener('click', () => loadPage(page.id));
                 item.append(button);
                 historyList.append(item);
+            });
+        }
+
+        async function refreshSessions({ ensureActive = false } = {}) {
+            try {
+                let data = await fetchJSON('/api/sessions');
+                if (ensureActive && !data.length) {
+                    const session = await createSessionOnServer();
+                    data = [session];
+                }
+                sessions = data;
+                if (ensureActive) {
+                    if (!sessions.length) {
+                        activeSessionId = null;
+                    } else if (!activeSessionId || !sessions.some((session) => session.id === activeSessionId)) {
+                        activeSessionId = sessions[0].id;
+                    }
+                }
+                renderSessions();
+            } catch (error) {
+                console.error(error);
+                setStatus(`Failed to load sessions: ${error.message}`, 'error');
             }
         }
 
-        async function loadPage(id) {
-            setStatus('Loading page…');
+        async function refreshHistory({ autoLoadLatest = false, silent = false } = {}) {
+            if (!activeSessionId) {
+                renderHistory([]);
+                return;
+            }
             try {
-                const data = await fetchJSON(`/api/pages/${id}`);
-                previewFrame.srcdoc = data.html;
-                setStatus(`Viewing "${data.prompt}"`);
+                const pages = await fetchJSON(`/api/sessions/${activeSessionId}/pages`);
+                renderHistory(pages);
+                if (autoLoadLatest && pages.length) {
+                    const latest = pages[pages.length - 1];
+                    if (latest.id !== activePageId) {
+                        await loadPage(latest.id, { silent });
+                    }
+                }
+            } catch (error) {
+                console.error(error);
+                setStatus(`Failed to fetch session history: ${error.message}`, 'error');
+            }
+        }
+
+        async function loadPage(id, { html, prompt, silent = false } = {}) {
+            if (!silent) {
+                setStatus('Loading page…');
+            }
+            try {
+                let pageHtml = html;
+                let pagePrompt = prompt;
+                if (!pageHtml) {
+                    const data = await fetchJSON(`/api/pages/${id}`);
+                    pageHtml = data.html;
+                    pagePrompt = data.prompt;
+                }
+                previewFrame.srcdoc = pageHtml;
+                activePageId = id;
+                if (!pagePrompt) {
+                    const matchingPage = currentPages.find((page) => page.id === id);
+                    pagePrompt = matchingPage ? matchingPage.prompt : '';
+                }
+                if (!silent) {
+                    const label = pagePrompt ? ` "${pagePrompt}"` : '';
+                    setStatus(`Viewing${label}`);
+                }
+                renderHistory(currentPages);
             } catch (error) {
                 console.error(error);
                 setStatus(`Failed to load page: ${error.message}`, 'error');
             }
         }
 
-        async function refreshHistory() {
+        async function selectSession(sessionId) {
+            if (sessionId === activeSessionId) {
+                await refreshHistory();
+                return;
+            }
+            activeSessionId = sessionId;
+            activePageId = null;
+            renderSessions();
+            setStatus('Loading session…');
+            await refreshHistory({ autoLoadLatest: true });
+        }
+
+        async function createSessionOnServer(title) {
+            return fetchJSON('/api/sessions', {
+                method: 'POST',
+                body: JSON.stringify(title ? { title } : {}),
+            });
+        }
+
+        async function startNewSession() {
             try {
-                const pages = await fetchJSON('/api/pages');
-                renderHistory(pages);
+                const session = await createSessionOnServer();
+                activeSessionId = session.id;
+                activePageId = null;
+                previewFrame.srcdoc = '';
+                setStatus('Started a new session. Enter a prompt to begin your journey.');
+                await refreshSessions();
+                await refreshHistory();
+                promptInput.focus();
             } catch (error) {
                 console.error(error);
-                setStatus(`Failed to fetch history: ${error.message}`, 'error');
+                setStatus(`Failed to start new session: ${error.message}`, 'error');
             }
         }
 
@@ -288,27 +577,52 @@
             }
 
             setStatus('Generating page…');
-            form.querySelector('button').disabled = true;
+            submitButton.disabled = true;
 
             try {
-                const result = await fetchJSON('/api/generate', {
+                if (!activeSessionId) {
+                    await startNewSession();
+                }
+                const result = await fetchJSON(`/api/sessions/${activeSessionId}/generate`, {
                     method: 'POST',
                     body: JSON.stringify({ prompt }),
                 });
+                activePageId = result.id;
                 previewFrame.srcdoc = result.html;
                 setStatus(`Generated "${result.prompt}"`);
                 promptInput.value = '';
+                await refreshSessions();
                 await refreshHistory();
             } catch (error) {
                 console.error(error);
                 setStatus(`Generation failed: ${error.message}`, 'error');
             } finally {
-                form.querySelector('button').disabled = false;
+                submitButton.disabled = false;
             }
         });
 
-        // Load initial state
-        refreshHistory();
+        homeButton.addEventListener('click', () => {
+            startNewSession();
+        });
+
+        sidebarToggle.addEventListener('click', () => {
+            const isCurrentlyCollapsed = sidebar.dataset.collapsed === 'true';
+            const nextCollapsed = !isCurrentlyCollapsed;
+            sidebar.dataset.collapsed = nextCollapsed ? 'true' : 'false';
+            const isExpanded = !nextCollapsed;
+            sidebarToggle.setAttribute('aria-expanded', isExpanded ? 'true' : 'false');
+            sidebarToggle.textContent = isExpanded ? '❮' : '❯';
+            sidebarToggle.title = isExpanded ? 'Collapse sidebar' : 'Expand sidebar';
+        });
+
+        async function bootstrap() {
+            await refreshSessions({ ensureActive: true });
+            if (activeSessionId) {
+                await refreshHistory({ autoLoadLatest: true, silent: true });
+            }
+        }
+
+        bootstrap();
     </script>
 </body>
 </html>

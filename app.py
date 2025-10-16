@@ -27,6 +27,7 @@ _anthropic_client: Anthropic | None = None
 def get_conn() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
     return conn
 
 
@@ -34,14 +35,44 @@ def init_db() -> None:
     with get_conn() as conn:
         conn.execute(
             """
-            CREATE TABLE IF NOT EXISTS pages (
+            CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY,
-                prompt TEXT NOT NULL,
-                html TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                title TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS pages (
+                id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                prompt TEXT NOT NULL,
+                html TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE
+            )
+            """
+        )
+        # Ensure the pages table includes the session_id column; drop/recreate if an older schema exists.
+        columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(pages)").fetchall()
+        }
+        if "session_id" not in columns:
+            conn.execute("DROP TABLE pages")
+            conn.execute(
+                """
+                CREATE TABLE pages (
+                    id TEXT PRIMARY KEY,
+                    session_id TEXT NOT NULL,
+                    prompt TEXT NOT NULL,
+                    html TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY (session_id) REFERENCES sessions (id) ON DELETE CASCADE
+                )
+                """
+            )
         conn.commit()
 
 
@@ -69,6 +100,9 @@ Generate fully self-contained HTML documents given a concept description.
 - Compose a cohesive theme inspired by the prompt: colors, typography, layout.
 - If interactions are useful, embed lightweight JavaScript within <script> tags.
 - Never include triple backticks or commentary; return pure HTML only."""
+
+
+DEFAULT_SESSION_TITLE = "New Session"
 
 
 def get_anthropic_client() -> Anthropic:
@@ -130,6 +164,51 @@ def render_page(prompt: str) -> str:
     return html_content
 
 
+def session_row_to_dict(row: sqlite3.Row) -> dict:
+    data = {
+        "id": row["id"],
+        "title": row["title"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+    if "last_prompt" in row.keys():
+        data["last_prompt"] = row["last_prompt"]
+    return data
+
+
+def page_row_to_dict(row: sqlite3.Row) -> dict:
+    data = {
+        "id": row["id"],
+        "session_id": row["session_id"],
+        "prompt": row["prompt"],
+        "created_at": row["created_at"],
+    }
+    if "html" in row.keys():
+        data["html"] = row["html"]
+    return data
+
+
+def create_session(title: str | None = None) -> dict:
+    session_id = uuid.uuid4().hex[:12]
+    timestamp = dt.datetime.utcnow().isoformat()
+    session_title = (title or DEFAULT_SESSION_TITLE).strip() or DEFAULT_SESSION_TITLE
+
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO sessions (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            (session_id, session_title, timestamp, timestamp),
+        )
+        conn.commit()
+
+    return {
+        "id": session_id,
+        "title": session_title,
+        "created_at": timestamp,
+        "updated_at": timestamp,
+        "last_prompt": None,
+    }
+
+
 @app.route("/")
 def root() -> Response:
     return send_from_directory(app.static_folder, "index.html")
@@ -137,12 +216,121 @@ def root() -> Response:
 
 @app.route("/api/pages", methods=["GET"])
 def get_pages() -> Response:
+    session_id = request.args.get("session_id")
+    with get_conn() as conn:
+        if session_id:
+            rows = conn.execute(
+                """
+                SELECT id, session_id, prompt, created_at
+                FROM pages
+                WHERE session_id = ?
+                ORDER BY created_at ASC
+                """,
+                (session_id,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT id, session_id, prompt, created_at FROM pages ORDER BY created_at DESC"
+            ).fetchall()
+    return jsonify(
+        [
+            {
+                "id": row["id"],
+                "session_id": row["session_id"],
+                "prompt": row["prompt"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
+    )
+
+
+@app.route("/api/sessions", methods=["GET"])
+def list_sessions() -> Response:
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, prompt, created_at FROM pages ORDER BY created_at DESC"
+            """
+            SELECT
+                s.id,
+                s.title,
+                s.created_at,
+                s.updated_at,
+                (
+                    SELECT prompt
+                    FROM pages
+                    WHERE session_id = s.id
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                ) AS last_prompt
+            FROM sessions AS s
+            ORDER BY s.updated_at DESC
+            """
+        ).fetchall()
+    return jsonify([session_row_to_dict(row) for row in rows])
+
+
+@app.route("/api/sessions", methods=["POST"])
+def create_session_route() -> Response:
+    payload = request.get_json(silent=True) or {}
+    title = str(payload.get("title", "")).strip() or None
+    session = create_session(title)
+    return jsonify(session), 201
+
+
+@app.route("/api/sessions/<session_id>", methods=["GET"])
+def get_session_detail(session_id: str) -> Response:
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT
+                s.id,
+                s.title,
+                s.created_at,
+                s.updated_at,
+                (
+                    SELECT prompt
+                    FROM pages
+                    WHERE session_id = s.id
+                    ORDER BY created_at DESC
+                    LIMIT 1
+                ) AS last_prompt
+            FROM sessions AS s
+            WHERE s.id = ?
+            """,
+            (session_id,),
+        ).fetchone()
+    if row is None:
+        return jsonify({"error": "Session not found"}), 404
+    return jsonify(session_row_to_dict(row))
+
+
+@app.route("/api/sessions/<session_id>/pages", methods=["GET"])
+def list_session_pages(session_id: str) -> Response:
+    with get_conn() as conn:
+        session_row = conn.execute(
+            "SELECT id FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if session_row is None:
+            return jsonify({"error": "Session not found"}), 404
+        rows = conn.execute(
+            """
+            SELECT id, session_id, prompt, created_at
+            FROM pages
+            WHERE session_id = ?
+            ORDER BY created_at ASC
+            """,
+            (session_id,),
         ).fetchall()
     return jsonify(
-        [{"id": row["id"], "prompt": row["prompt"], "created_at": row["created_at"]} for row in rows]
+        [
+            {
+                "id": row["id"],
+                "session_id": row["session_id"],
+                "prompt": row["prompt"],
+                "created_at": row["created_at"],
+            }
+            for row in rows
+        ]
     )
 
 
@@ -150,11 +338,20 @@ def get_pages() -> Response:
 def get_page_detail(page_id: str) -> Response:
     with get_conn() as conn:
         row = conn.execute(
-            "SELECT id, prompt, html, created_at FROM pages WHERE id = ?", (page_id,)
+            "SELECT id, session_id, prompt, html, created_at FROM pages WHERE id = ?",
+            (page_id,),
         ).fetchone()
     if row is None:
         return jsonify({"error": "Not found"}), 404
-    return jsonify(dict(row))
+    return jsonify(
+        {
+            "id": row["id"],
+            "session_id": row["session_id"],
+            "prompt": row["prompt"],
+            "html": row["html"],
+            "created_at": row["created_at"],
+        }
+    )
 
 
 @app.route("/pages/<page_id>", methods=["GET"])
@@ -168,6 +365,11 @@ def serve_page(page_id: str) -> Response:
 
 @app.route("/api/generate", methods=["POST"])
 def generate() -> Response:
+    return jsonify({"error": "Use /api/sessions/<session_id>/generate"}), 410
+
+
+@app.route("/api/sessions/<session_id>/generate", methods=["POST"])
+def generate_for_session(session_id: str) -> Response:
     try:
         payload = request.get_json(force=True)
     except Exception:
@@ -189,13 +391,34 @@ def generate() -> Response:
     created_at = dt.datetime.utcnow().isoformat()
 
     with get_conn() as conn:
+        session_row = conn.execute(
+            "SELECT title FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if session_row is None:
+            return jsonify({"error": "Session not found"}), 404
         conn.execute(
-            "INSERT INTO pages (id, prompt, html, created_at) VALUES (?, ?, ?, ?)",
-            (page_id, prompt, html_content, created_at),
+            "INSERT INTO pages (id, session_id, prompt, html, created_at) VALUES (?, ?, ?, ?, ?)",
+            (page_id, session_id, prompt, html_content, created_at),
+        )
+        current_title = session_row["title"]
+        new_title = current_title
+        if current_title.strip().lower() == DEFAULT_SESSION_TITLE.lower() or not current_title.strip():
+            new_title = prompt
+        conn.execute(
+            "UPDATE sessions SET title = ?, updated_at = ? WHERE id = ?",
+            (new_title, created_at, session_id),
         )
         conn.commit()
 
-    return jsonify({"id": page_id, "prompt": prompt, "html": html_content, "created_at": created_at})
+    return jsonify(
+        {
+            "id": page_id,
+            "session_id": session_id,
+            "prompt": prompt,
+            "html": html_content,
+            "created_at": created_at,
+        }
+    )
 
 
 def main() -> None:
